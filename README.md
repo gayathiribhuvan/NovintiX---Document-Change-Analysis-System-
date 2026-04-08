@@ -14,7 +14,7 @@ A Streamlit application that compares two versions of a document (PDF or DOCX) a
    streamlit run app.py
    ```
 4. Upload a baseline document (v1) and an updated document (v2) in PDF or DOCX format or use the documents that i have provided inside the documents folder.
-5. Optionally provide a Gemini API key in the sidebar to enable LLM-generated summaries.
+5. Optionally provide a Groq API key in the sidebar to enable AI-powered severity rating for each detected change.
 
 ## Project Structure
 
@@ -24,7 +24,8 @@ A Streamlit application that compares two versions of a document (PDF or DOCX) a
 │   ├── parser.py           # PDF and DOCX parsing with formatting extraction
 │   ├── similarity.py       # Overall and section-level similarity scoring
 │   └── diff_classifier.py  # Change detection and classification pipeline
-├── documents/ 
+├── documents/              # Documents to be compared
+├── screenshots/            # Screenshots of the application
 ├── requirements.txt
 └── README.md
 ```
@@ -54,7 +55,7 @@ Every detected difference is labeled with a type and a reason:
 Formatting changes are detected strictly within the `equal` opcode block — meaning the words are the same, only the presentation changed. This guarantees formatting changes are never confused with content changes.
 
 ### LLM Usage (Optional)
-If a Gemini API key is provided, the classified changes are sampled (up to 5 per change type for representativeness) and sent to Gemini with a prompt asking for a human-readable summary. This adds interpretability beyond raw diff output — particularly useful for legal or policy documents where the semantic impact of a change matters as much as the change itself.
+If a Groq API key is provided, the detected content-level changes are sent to the Groq API (using the `llama-3.3-70b-versatile` model). The AI rates each change's semantic severity (Low, Medium, High) and provides a concise one-line reason for the rating. This helps in understanding the legal or factual impact of specific document modifications. Formatting changes are automatically rated as "Low" severity offline.
 
 ## Similarity Metric Justification
 
@@ -114,4 +115,4 @@ Selected section-level scores:
 
 **Formatting changes detected:** 4 Case Changes, 2 Style/Font (bold/italic), Punctuation, Spacing, Color changes
 
-**LLM Summary (Gemini):** *"The document was significantly updated with new content additions, reordered sections, and numerous text substitutions. There were also various formatting changes, including adjustments to casing, font styles, and punctuation."*
+**AI Severity Rating (Groq):** *Analyzes each substitution and addition to determine if it changes the core meaning (High), slightly alters phrasing (Medium), or is purely stylistic (Low). For example, changing a value from "1.0" to "2.0" is flagged as High severity.*

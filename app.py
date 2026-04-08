@@ -3,7 +3,7 @@ import json
 
 from src.parser import parse_document
 from src.similarity import calculate_overall_similarity, calculate_section_similarity
-from src.diff_classifier import generate_changes, explain_changes_with_llm
+from src.diff_classifier import generate_changes, rate_severity_with_llm
 
 st.set_page_config(layout="wide", page_title="Document Change Analysis")
 
@@ -12,16 +12,19 @@ st.markdown("Compare two versions of a document (PDF or DOCX) to detect content 
 
 with st.sidebar:
     st.header("Settings")
-    llm_key = st.text_input("Gemini API Key (Optional)", type="password", help="Provide key to enable LLM summaries of changes.")
-    
-    with st.expander("How to get a Gemini API Key"):
+    llm_key = st.text_input(
+        "Groq API Key (Optional)",
+        type="password",
+        help="Provide key to enable AI-powered severity rating for each detected change."
+    )
+    with st.expander("How to get a Groq API Key"):
         st.markdown("""
         **Steps to generate an API key:**
-        1. Go to [Google AI Studio](https://aistudio.google.com/).
-        2. Sign in with your Google account.
-        3. Click on **Get API key** in the left navigation menu.
-        4. Click **Create API key** and copy the generated key.
+        1. Go to [Groq Console](https://console.groq.com/keys).
+        2. Sign in with your Google or GitHub account.
+        3. Click **Create API Key**, name it, and copy the generated key.
         """)
+
 col1, col2 = st.columns(2)
 
 with col1:
@@ -40,9 +43,12 @@ if base_file and updated_file:
             
             overall_sim = calculate_overall_similarity(base_text, upd_text)
             section_sims = calculate_section_similarity(base_blocks, upd_blocks)
-            
             changes = generate_changes(base_spans, upd_spans)
-            
+
+            if llm_key and changes:
+                with st.spinner("Rating change severity with AI..."):
+                    changes = rate_severity_with_llm(llm_key, changes)
+
             st.divider()
             st.header("Analysis Results")
             
@@ -56,20 +62,11 @@ if base_file and updated_file:
                 else:
                     st.write("No distinct sections found.")
             
-            if llm_key and changes:
-                st.subheader("LLM Analyst Summary")
-                from collections import defaultdict
-                by_type = defaultdict(list)
-                for c in changes:
-                    by_type[c["type"]].append(c)
-                sampled = []
-                for type_changes in by_type.values():
-                    sampled.extend(type_changes[:5])
-                changes_json = json.dumps(sampled, indent=2)
-                summary = explain_changes_with_llm(llm_key, changes_json)
-                st.info(summary)
-            
             st.subheader("Classified Change Report")
+
+            if llm_key:
+                st.caption("🤖 Severity ratings powered by Groq (Llama 3) — each change rated Low / Medium / High based on semantic impact.")
+
             if not changes:
                 st.success("No differences found between the documents.")
             else:
@@ -81,34 +78,61 @@ if base_file and updated_file:
                 with c_col:
                     st.markdown("### Content-Level Changes")
                     if content_changes:
-                        st.dataframe([{"Type": c["type"], "Content": c["content"], "Reason": c["reason"]} for c in content_changes], use_container_width=True)
+                        rows = []
+                        for c in content_changes:
+                            row = {"Type": c["type"]}
+                            if llm_key:
+                                row["Severity"] = c.get("severity") if c.get("severity") else "Pending"
+                                row["Severity Reason"] = c.get("severity_reason") if c.get("severity_reason") else "Rating unavailable"
+                            
+                            row["Content"] = c["content"]
+                            row["Reason"] = c["reason"]
+
+                            rows.append(row)
+                        
+                        cols = ["Type", "Severity", "Severity Reason", "Content", "Reason"] if llm_key else ["Type", "Content", "Reason"]
+                        st.dataframe(rows, use_container_width=True, column_order=cols, key="content_df")
                     else:
                         st.info("No content changes detected.")
                         
                 with f_col:
                     st.markdown("### Formatting-Level Changes")
                     if formatting_changes:
-                        st.dataframe([{"Type": c["type"], "Content": c["content"], "Reason": c["reason"]} for c in formatting_changes], use_container_width=True)
+                        rows = []
+                        for c in formatting_changes:
+                            row = {"Type": c["type"]}
+                            if llm_key:
+                                row["Severity"] = c.get("severity") or "Low"
+                                row["Severity Reason"] = c.get("severity_reason") or "Formatting changes do not affect semantic meaning"
+                            
+                            row["Content"] = c["content"]
+                            row["Reason"] = c["reason"]
+                            
+                            rows.append(row)
+                        
+                        cols = ["Type", "Severity", "Severity Reason", "Content", "Reason"] if llm_key else ["Type", "Content", "Reason"]
+                        st.dataframe(rows, use_container_width=True, column_order=cols, key="format_df")
                     else:
                         st.info("No formatting/stylistic changes detected.")
-                        
+                
                 import pandas as pd
-                if changes:
-                    full_report = pd.DataFrame([
-                        {
-                            "Category": c["category"],
-                            "Type": c["type"],
-                            "Content": c["content"],
-                            "Reason": c["reason"]
-                        }
-                        for c in changes
-                    ])
-                    st.download_button(
-                        label="Download Full Report as CSV",
-                        data=full_report.to_csv(index=False),
-                        file_name="change_report.csv",
-                        mime="text/csv"
-                    )
+                full_report = pd.DataFrame([
+                    {
+                        "Category": c["category"],
+                        "Type": c["type"],
+                        "Content": c["content"],
+                        "Reason": c["reason"],
+                        "Severity": c.get("severity") or "—",
+                        "Severity Reason": c.get("severity_reason") or "—"
+                    }
+                    for c in changes
+                ])
+                st.download_button(
+                    label="Download Full Report as CSV",
+                    data=full_report.to_csv(index=False),
+                    file_name="change_report.csv",
+                    mime="text/csv"
+                )
                 
         except Exception as e:
             st.error(f"Error analyzing documents: {str(e)}")
